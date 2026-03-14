@@ -1,0 +1,11 @@
+anthropic
+fastapi
+llama-parse
+pandas
+pymupdf
+python-dotenv
+python-multipart
+requests
+rich
+streamlit
+uvicorn[standard]

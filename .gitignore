@@ -1,0 +1,22 @@
+# Environment / secrets
+.env
+
+# Virtual environment
+pythonenv.venv/
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Screenshots generated at runtime
+screenshots/
+table_screenshot.png
+
+# VS Code
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
