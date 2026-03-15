@@ -9,16 +9,16 @@ APP_DIR="/home/ubuntu/data-extraction-platform"
 echo "==> Updating system packages..."
 sudo apt-get update -y && sudo apt-get upgrade -y
 
-echo "==> Installing Python 3.11 and dependencies..."
-sudo apt-get install -y python3.11 python3.11-venv python3.11-dev git
+echo "==> Installing Python 3 and dependencies..."
+sudo apt-get install -y python3 python3-venv python3-dev git
 
 echo "==> Cloning repository..."
 cd /home/ubuntu
-git clone "$REPO" data-extraction-platform
+git clone -b feature/aws-deployment "$REPO" data-extraction-platform
 cd "$APP_DIR"
 
 echo "==> Creating virtual environment and installing packages..."
-python3.11 -m venv venv
+python3 -m venv venv
 source venv/bin/activate
 pip install --upgrade pip
 pip install -r requirements.txt
