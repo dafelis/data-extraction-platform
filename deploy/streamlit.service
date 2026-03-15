@@ -1,0 +1,15 @@
+[Unit]
+Description=PDF Table Extractor — Streamlit UI
+After=network.target pdf-extractor-api.service
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/home/ubuntu/data-extraction-platform
+Environment="PATH=/home/ubuntu/data-extraction-platform/venv/bin"
+ExecStart=/home/ubuntu/data-extraction-platform/venv/bin/streamlit run streamlit_app.py --server.port 8501 --server.address 0.0.0.0 --server.headless true
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
