@@ -103,6 +103,24 @@ async def submit_job_upload(
     return JobSubmitted(job_id=job.id, status=job.status)
 
 
+@app.post(
+    "/jobs/filepath",
+    response_model=JobSubmitted,
+    status_code=202,
+    summary="Submit a job using a local file path",
+)
+async def submit_job_filepath(
+    background_tasks: BackgroundTasks,
+    filepath: str = Form(..., description="Absolute local path to a PDF file"),
+    query: str = Form(..., description="Natural language description of the table to extract"),
+):
+    if not os.path.exists(filepath):
+        raise HTTPException(status_code=400, detail=f"File not found: {filepath}")
+    job = create_job(query)
+    background_tasks.add_task(process_job, job, filepath, LLAMA_KEY, ANTHROPIC_KEY)
+    return JobSubmitted(job_id=job.id, status=job.status)
+
+
 @app.get(
     "/jobs/{job_id}",
     response_model=JobResult,

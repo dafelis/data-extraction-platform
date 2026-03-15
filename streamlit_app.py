@@ -1,5 +1,6 @@
 """Streamlit web UI for the PDF Table Extractor."""
 
+import io
 import json
 import time
 
@@ -59,6 +60,7 @@ if st.button("Extract", type="primary", disabled=not ready):
             if resp.status_code == 202:
                 st.session_state["job_id"] = resp.json()["job_id"]
                 st.session_state["job_result"] = None
+                st.session_state["last_query"] = query
                 st.rerun()
             else:
                 st.error(f"Failed to submit: {resp.text}")
@@ -102,11 +104,82 @@ def find_rows(data):
     return None
 
 
+def _to_dataframe(result):
+    """Convert extracted result to a pandas DataFrame."""
+    rows = find_rows(result)
+    if rows is not None:
+        return pd.DataFrame(rows)
+    if isinstance(result, dict):
+        return pd.DataFrame(result.items(), columns=["Field", "Value"])
+    return pd.DataFrame([{"Value": str(result)}])
+
+
+def _to_csv(result: dict) -> bytes:
+    return _to_dataframe(result).to_csv(index=False).encode("utf-8")
+
+
+def _to_excel(result: dict) -> bytes:
+    buf = io.BytesIO()
+    with pd.ExcelWriter(buf, engine="openpyxl") as writer:
+        _to_dataframe(result).to_excel(writer, index=False, sheet_name="Extracted Data")
+    return buf.getvalue()
+
+
 if st.session_state.get("job_result"):
     data = st.session_state["job_result"]
 
     if data["status"] == "failed":
-        st.error(f"Extraction failed: {data.get('error', 'Unknown error')}")
+        error_msg = data.get("error", "Unknown error")
+
+        if error_msg.startswith("FORBIDDEN_URL:"):
+            st.error(
+                "The PDF URL is blocked (403 Forbidden) — the site prevents automated downloads. "
+                "Please download the PDF manually and provide it using one of the options below."
+            )
+            st.subheader("Retry with a local file")
+            retry_tab1, retry_tab2 = st.tabs(["Upload file", "Local file path"])
+
+            with retry_tab1:
+                retry_file = st.file_uploader("Upload the PDF you downloaded", type=["pdf"], key="retry_upload")
+                if st.button("Retry with uploaded file", disabled=not retry_file):
+                    with st.spinner("Submitting job..."):
+                        resp = requests.post(
+                            f"{API_URL}/jobs/upload",
+                            files={"file": (retry_file.name, retry_file, "application/pdf")},
+                            data={"query": st.session_state.get("last_query", "")},
+                        )
+                    if resp.status_code == 202:
+                        st.session_state["job_id"] = resp.json()["job_id"]
+                        st.session_state["job_result"] = None
+                        st.rerun()
+                    else:
+                        st.error(f"Failed to submit: {resp.text}")
+
+            with retry_tab2:
+                retry_path = st.text_input(
+                    "Local file path",
+                    placeholder=r"C:\Users\you\Downloads\report.pdf",
+                    key="retry_path",
+                )
+                if st.button("Retry with local path", disabled=not retry_path):
+                    with st.spinner("Submitting job..."):
+                        resp = requests.post(
+                            f"{API_URL}/jobs/filepath",
+                            data={
+                                "filepath": retry_path,
+                                "query": st.session_state.get("last_query", ""),
+                            },
+                        )
+                    if resp.status_code == 202:
+                        st.session_state["job_id"] = resp.json()["job_id"]
+                        st.session_state["job_result"] = None
+                        st.rerun()
+                    elif resp.status_code == 400:
+                        st.error(f"File not found: {retry_path}")
+                    else:
+                        st.error(f"Failed to submit: {resp.text}")
+        else:
+            st.error(f"Extraction failed: {error_msg}")
 
     else:
         left, right = st.columns([3, 2])
@@ -127,12 +200,31 @@ if st.session_state.get("job_result"):
             else:
                 st.json(result)
 
-            st.download_button(
-                "⬇ Download JSON",
-                data=json.dumps(result, indent=2),
-                file_name="extracted_data.json",
-                mime="application/json",
-            )
+            dl1, dl2, dl3 = st.columns(3)
+            with dl1:
+                st.download_button(
+                    "⬇ JSON",
+                    data=json.dumps(result, indent=2),
+                    file_name="extracted_data.json",
+                    mime="application/json",
+                    use_container_width=True,
+                )
+            with dl2:
+                st.download_button(
+                    "⬇ CSV",
+                    data=_to_csv(result),
+                    file_name="extracted_data.csv",
+                    mime="text/csv",
+                    use_container_width=True,
+                )
+            with dl3:
+                st.download_button(
+                    "⬇ Excel",
+                    data=_to_excel(result),
+                    file_name="extracted_data.xlsx",
+                    mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    use_container_width=True,
+                )
 
         with right:
             page_num = data.get("page_number", "?")

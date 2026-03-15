@@ -9,9 +9,44 @@ import requests
 from llama_parse import LlamaParse
 
 
+class ForbiddenURLError(Exception):
+    """Raised when a PDF URL returns HTTP 403 Forbidden."""
+
+
+_BROWSER_HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/120.0.0.0 Safari/537.36"
+    ),
+    "Accept": "application/pdf,*/*",
+    "Accept-Language": "en-US,en;q=0.9",
+}
+
+
 def _download_to_tempfile(url: str) -> str:
-    """Download a URL to a temporary PDF file and return the local path."""
+    """Download a URL to a temporary PDF file and return the local path.
+
+    First tries a plain request; if the server returns 403, retries with
+    browser-like headers (covers most User-Agent-based blocks). Raises
+    ForbiddenURLError only if both attempts fail.
+    """
     response = requests.get(url, timeout=60)
+
+    if response.status_code == 403:
+        # Retry with browser headers — most 403s are User-Agent blocks
+        from urllib.parse import urlparse
+        parsed = urlparse(url)
+        headers = {**_BROWSER_HEADERS, "Referer": f"{parsed.scheme}://{parsed.netloc}/"}
+        response = requests.get(url, headers=headers, timeout=60)
+
+    if response.status_code == 403:
+        raise ForbiddenURLError(
+            f"Access denied (403 Forbidden) for URL: {url}. "
+            "The site is blocking automated downloads even with browser headers. "
+            "Please download the PDF manually and upload it or provide a local file path."
+        )
+
     response.raise_for_status()
     with tempfile.NamedTemporaryFile(suffix=".pdf", delete=False) as tmp:
         tmp.write(response.content)

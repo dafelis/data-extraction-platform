@@ -1,6 +1,7 @@
 anthropic
 fastapi
 llama-parse
+openpyxl
 pandas
 pymupdf
 python-dotenv

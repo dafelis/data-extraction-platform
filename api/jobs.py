@@ -11,7 +11,7 @@ from typing import Optional
 import anthropic
 
 from pdf_table_extractor.extractor import extract_from_table, find_matching_table
-from pdf_table_extractor.parser import extract_tables, parse_pdf, render_page
+from pdf_table_extractor.parser import ForbiddenURLError, extract_tables, parse_pdf, render_page
 
 SCREENSHOTS_DIR = "screenshots"
 os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
@@ -111,6 +111,9 @@ async def process_job(
         )
         job.status = JobStatus.DONE
 
+    except ForbiddenURLError as e:
+        job.status = JobStatus.FAILED
+        job.error = f"FORBIDDEN_URL: {e}"
     except Exception as e:
         job.status = JobStatus.FAILED
         job.error = str(e)
