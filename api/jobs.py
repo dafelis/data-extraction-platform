@@ -49,7 +49,9 @@ class Job:
     table_texts: list = field(default_factory=list)
     ranked_indices: list = field(default_factory=list)
     current_rank: int = 0
-    table_page_numbers: list = field(default_factory=list)  # 0-based, PDF only
+    table_page_numbers: list = field(default_factory=list)   # 0-based, PDF only
+    screenshot_map: dict = field(default_factory=dict)        # table_index -> filename
+    prefetched_results: dict = field(default_factory=dict)    # rank -> extracted result
 
 
 # In-memory job store — replace with Redis for multi-worker / Lambda deployments
@@ -130,15 +132,25 @@ async def process_job(
         matched_text, page_index = table_pairs[table_index]
         job.page_number = page_index + 1
 
-        screenshot_filename = f"{job.id}.png"
-        screenshot_path = os.path.join(SCREENSHOTS_DIR, screenshot_filename)
-        await asyncio.to_thread(render_page, local_path, page_index, screenshot_path)
-        job.screenshot_filename = screenshot_filename
+        # Pre-render screenshots for all ranked tables while PDF is in memory
+        for rank, tbl_idx in enumerate(ranked_indices[:5]):
+            if tbl_idx < len(table_pairs):
+                _, pg_idx = table_pairs[tbl_idx]
+                fname = f"{job.id}_rank{rank}.png"
+                fpath = os.path.join(SCREENSHOTS_DIR, fname)
+                await asyncio.to_thread(render_page, local_path, pg_idx, fpath)
+                job.screenshot_map[tbl_idx] = fname
+
+        job.screenshot_filename = job.screenshot_map.get(table_index)
 
         job.result = await asyncio.to_thread(
             extract_from_table, matched_text, job.query, client
         )
         job.status = JobStatus.DONE
+
+        # Pre-compute extractions for next ranked tables in the background
+        if len(ranked_indices) > 1:
+            asyncio.create_task(_prefetch_extractions(job, client))
 
     except ForbiddenURLError as e:
         job.status = JobStatus.FAILED
@@ -232,6 +244,23 @@ async def process_search_job(
         job.error = str(e)
 
 
+async def _prefetch_extractions(job: Job, client: anthropic.Anthropic) -> None:
+    """Silently pre-compute extractions for ranks 1 and 2 after rank 0 is shown."""
+    for rank in range(1, min(3, len(job.ranked_indices))):
+        if rank in job.prefetched_results:
+            continue
+        table_index = job.ranked_indices[rank]
+        if table_index >= len(job.table_texts):
+            continue
+        try:
+            result = await asyncio.to_thread(
+                extract_from_table, job.table_texts[table_index], job.query, client
+            )
+            job.prefetched_results[rank] = result
+        except Exception:
+            pass  # prefetch failures are silent
+
+
 async def advance_job(job: Job, anthropic_key: str) -> None:
     """Extract from the next-ranked table (for 'try next match')."""
     next_rank = job.current_rank + 1
@@ -239,16 +268,26 @@ async def advance_job(job: Job, anthropic_key: str) -> None:
         return  # caller should guard against this
 
     job.current_rank = next_rank
-    job.status = JobStatus.PROCESSING
+    table_index = job.ranked_indices[next_rank]
 
+    # Update screenshot from pre-rendered map (may be None for non-PDF sources)
+    job.screenshot_filename = job.screenshot_map.get(table_index)
+    if job.table_page_numbers and table_index < len(job.table_page_numbers):
+        job.page_number = job.table_page_numbers[table_index] + 1
+
+    # Use pre-computed result if available — effectively instant
+    if next_rank in job.prefetched_results:
+        job.result = job.prefetched_results[next_rank]
+        job.status = JobStatus.DONE
+        return
+
+    # Fall back to computing now
+    job.status = JobStatus.PROCESSING
     try:
         client = anthropic.Anthropic(api_key=anthropic_key)
-        table_index = job.ranked_indices[next_rank]
         job.result = await asyncio.to_thread(
             extract_from_table, job.table_texts[table_index], job.query, client
         )
-        if job.table_page_numbers and table_index < len(job.table_page_numbers):
-            job.page_number = job.table_page_numbers[table_index] + 1
         job.status = JobStatus.DONE
     except Exception as e:
         job.status = JobStatus.FAILED
