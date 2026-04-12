@@ -13,6 +13,7 @@ from typing import Any
 from api.jobs import (
     SCREENSHOTS_DIR,
     JobStatus,
+    advance_job,
     create_job,
     create_search_job,
     get_job,
@@ -55,6 +56,7 @@ class JobResult(BaseModel):
     screenshot_url: str | None = None
     source_url: str | None = None
     source_title: str | None = None
+    has_next_table: bool = False
     error: str | None = None
 
 
@@ -62,6 +64,7 @@ def _to_job_result(job, base_url: str) -> JobResult:
     screenshot_url = None
     if job.screenshot_filename:
         screenshot_url = f"{base_url}screenshots/{job.screenshot_filename}"
+    has_next_table = bool(job.ranked_indices) and job.current_rank < len(job.ranked_indices) - 1
     return JobResult(
         job_id=job.id,
         status=job.status,
@@ -70,6 +73,7 @@ def _to_job_result(job, base_url: str) -> JobResult:
         screenshot_url=screenshot_url,
         source_url=job.source_url,
         source_title=job.source_title,
+        has_next_table=has_next_table,
         error=job.error,
     )
 
@@ -147,6 +151,22 @@ async def submit_job_search(
 ):
     job = create_search_job(query, institution)
     background_tasks.add_task(process_search_job, job, institution, LLAMA_KEY, ANTHROPIC_KEY, EXA_KEY)
+    return JobSubmitted(job_id=job.id, status=job.status)
+
+
+@app.post(
+    "/jobs/{job_id}/next",
+    response_model=JobSubmitted,
+    status_code=202,
+    summary="Try the next-best matching table for a completed job",
+)
+async def try_next_table(job_id: str, background_tasks: BackgroundTasks):
+    job = get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if not job.ranked_indices or job.current_rank >= len(job.ranked_indices) - 1:
+        raise HTTPException(status_code=400, detail="No more candidate tables available")
+    background_tasks.add_task(advance_job, job, ANTHROPIC_KEY)
     return JobSubmitted(job_id=job.id, status=job.status)
 
 

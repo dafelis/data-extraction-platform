@@ -45,6 +45,11 @@ class Job:
     # Populated for institution-search jobs
     source_url: Optional[str] = None
     source_title: Optional[str] = None
+    # For "try next match" — populated after first extraction
+    table_texts: list = field(default_factory=list)
+    ranked_indices: list = field(default_factory=list)
+    current_rank: int = 0
+    table_page_numbers: list = field(default_factory=list)  # 0-based, PDF only
 
 
 # In-memory job store — replace with Redis for multi-worker / Lambda deployments
@@ -98,15 +103,22 @@ async def process_job(
             return
 
         table_texts = [text for text, _ in table_pairs]
-        table_index, reason = await asyncio.to_thread(
+        ranked_indices, reason = await asyncio.to_thread(
             find_matching_table, table_texts, job.query, client
         )
 
-        if table_index is None:
+        if not ranked_indices:
             job.status = JobStatus.FAILED
             job.error = f"No matching table found: {reason}"
             return
 
+        # Store for "try next match"
+        job.table_texts = table_texts
+        job.ranked_indices = ranked_indices
+        job.current_rank = 0
+        job.table_page_numbers = [page_index for _, page_index in table_pairs]
+
+        table_index = ranked_indices[0]
         if table_index >= len(table_pairs):
             job.status = JobStatus.FAILED
             job.error = (
@@ -187,15 +199,21 @@ async def process_search_job(
             job.error = "No tables found in the source document."
             return
 
-        table_index, reason = await asyncio.to_thread(
+        ranked_indices, reason = await asyncio.to_thread(
             find_matching_table, table_texts, job.query, client
         )
 
-        if table_index is None:
+        if not ranked_indices:
             job.status = JobStatus.FAILED
             job.error = f"No matching table found: {reason}"
             return
 
+        # Store for "try next match"
+        job.table_texts = table_texts
+        job.ranked_indices = ranked_indices
+        job.current_rank = 0
+
+        table_index = ranked_indices[0]
         if table_index >= len(table_texts):
             job.status = JobStatus.FAILED
             job.error = (
@@ -209,6 +227,29 @@ async def process_search_job(
         )
         job.status = JobStatus.DONE
 
+    except Exception as e:
+        job.status = JobStatus.FAILED
+        job.error = str(e)
+
+
+async def advance_job(job: Job, anthropic_key: str) -> None:
+    """Extract from the next-ranked table (for 'try next match')."""
+    next_rank = job.current_rank + 1
+    if next_rank >= len(job.ranked_indices):
+        return  # caller should guard against this
+
+    job.current_rank = next_rank
+    job.status = JobStatus.PROCESSING
+
+    try:
+        client = anthropic.Anthropic(api_key=anthropic_key)
+        table_index = job.ranked_indices[next_rank]
+        job.result = await asyncio.to_thread(
+            extract_from_table, job.table_texts[table_index], job.query, client
+        )
+        if job.table_page_numbers and table_index < len(job.table_page_numbers):
+            job.page_number = job.table_page_numbers[table_index] + 1
+        job.status = JobStatus.DONE
     except Exception as e:
         job.status = JobStatus.FAILED
         job.error = str(e)

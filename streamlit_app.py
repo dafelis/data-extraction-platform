@@ -214,6 +214,16 @@ if st.session_state.get("job_result"):
             else:
                 st.json(result)
 
+            if data.get("has_next_table"):
+                if st.button("Try next match", type="secondary"):
+                    with st.spinner("Trying next candidate table…"):
+                        resp = requests.post(f"{API_URL}/jobs/{st.session_state['job_id']}/next")
+                        if resp.status_code == 202:
+                            st.session_state["job_result"] = None
+                            st.rerun()
+                        else:
+                            st.error(f"Failed: {resp.text}")
+
             dl1, dl2, dl3 = st.columns(3)
             with dl1:
                 st.download_button(

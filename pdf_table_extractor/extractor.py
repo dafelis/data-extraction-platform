@@ -9,13 +9,14 @@ def find_matching_table(
     tables: list[str],
     query: str,
     client: anthropic.Anthropic,
-) -> tuple[int | None, str]:
-    """Ask Claude which table best matches the user's natural-language query.
+) -> tuple[list[int], str]:
+    """Ask Claude to rank all tables by relevance to the user's query.
 
-    Returns (table_index, reason). table_index is None if no table matches.
+    Returns (ranked_indices, reason). ranked_indices is an ordered list of
+    table indices from best to worst match; empty list if no table matches.
     """
     if not tables:
-        return None, "No tables found in the document."
+        return [], "No tables found in the document."
 
     tables_text = "\n\n".join(
         f"TABLE {i}:\n{table}" for i, table in enumerate(tables)
@@ -26,9 +27,9 @@ def find_matching_table(
         max_tokens=2048,
         system=(
             "You are an expert at identifying relevant tables in documents. "
-            "Given a list of tables and a user query, identify which table (if any) "
-            "best matches what the user is looking for. "
-            "Return null for table_index when no table is a reasonable match."
+            "Given a list of tables and a user query, rank all tables that could "
+            "plausibly match the query from best to worst. Only include tables with "
+            "at least some relevance. Return an empty array if no table is a reasonable match."
         ),
         messages=[
             {
@@ -45,12 +46,14 @@ def find_matching_table(
                 "schema": {
                     "type": "object",
                     "properties": {
-                        "table_index": {
-                            "anyOf": [{"type": "integer"}, {"type": "null"}]
+                        "ranked_indices": {
+                            "type": "array",
+                            "items": {"type": "integer"},
+                            "description": "Table indices ordered best to worst match. Empty if no match.",
                         },
                         "reason": {"type": "string"},
                     },
-                    "required": ["table_index", "reason"],
+                    "required": ["ranked_indices", "reason"],
                     "additionalProperties": False,
                 },
             }
@@ -63,7 +66,7 @@ def find_matching_table(
         raise ValueError("Claude returned no text response. Content blocks: "
                          + str([b.type for b in final_message.content]))
     data = json.loads(text)
-    return data["table_index"], data["reason"]
+    return data["ranked_indices"], data["reason"]
 
 
 def extract_from_table(
