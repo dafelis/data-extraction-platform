@@ -10,7 +10,15 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Any
 
-from api.jobs import SCREENSHOTS_DIR, JobStatus, create_job, get_job, process_job
+from api.jobs import (
+    SCREENSHOTS_DIR,
+    JobStatus,
+    create_job,
+    create_search_job,
+    get_job,
+    process_job,
+    process_search_job,
+)
 
 load_dotenv()
 
@@ -44,6 +52,8 @@ class JobResult(BaseModel):
     page_number: int | None = None
     result: Any = None
     screenshot_url: str | None = None
+    source_url: str | None = None
+    source_title: str | None = None
     error: str | None = None
 
 
@@ -57,6 +67,8 @@ def _to_job_result(job, base_url: str) -> JobResult:
         page_number=job.page_number,
         result=job.result,
         screenshot_url=screenshot_url,
+        source_url=job.source_url,
+        source_title=job.source_title,
         error=job.error,
     )
 
@@ -118,6 +130,22 @@ async def submit_job_filepath(
         raise HTTPException(status_code=400, detail=f"File not found: {filepath}")
     job = create_job(query)
     background_tasks.add_task(process_job, job, filepath, LLAMA_KEY, ANTHROPIC_KEY)
+    return JobSubmitted(job_id=job.id, status=job.status)
+
+
+@app.post(
+    "/jobs/search",
+    response_model=JobSubmitted,
+    status_code=202,
+    summary="Submit a job by searching for a source document by institution name",
+)
+async def submit_job_search(
+    background_tasks: BackgroundTasks,
+    institution: str = Form(..., description="Name of the institution to search for"),
+    query: str = Form(..., description="Natural language description of the data to extract"),
+):
+    job = create_search_job(query, institution)
+    background_tasks.add_task(process_search_job, job, institution, LLAMA_KEY, ANTHROPIC_KEY)
     return JobSubmitted(job_id=job.id, status=job.status)
 
 

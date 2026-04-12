@@ -11,7 +11,15 @@ from typing import Optional
 import anthropic
 
 from pdf_table_extractor.extractor import extract_from_table, find_matching_table
-from pdf_table_extractor.parser import ForbiddenURLError, extract_tables, parse_pdf, render_page
+from pdf_table_extractor.parser import (
+    ForbiddenURLError,
+    extract_tables,
+    parse_excel,
+    parse_html,
+    parse_pdf,
+    render_page,
+)
+from pdf_table_extractor.web_searcher import search_for_source
 
 SCREENSHOTS_DIR = "screenshots"
 os.makedirs(SCREENSHOTS_DIR, exist_ok=True)
@@ -34,6 +42,9 @@ class Job:
     screenshot_filename: Optional[str] = None
     page_number: Optional[int] = None
     error: Optional[str] = None
+    # Populated for institution-search jobs
+    source_url: Optional[str] = None
+    source_title: Optional[str] = None
 
 
 # In-memory job store — replace with Redis for multi-worker / Lambda deployments
@@ -41,6 +52,12 @@ _jobs: dict[str, Job] = {}
 
 
 def create_job(query: str) -> Job:
+    job = Job(id=str(uuid.uuid4()), query=query)
+    _jobs[job.id] = job
+    return job
+
+
+def create_search_job(query: str, institution: str) -> Job:
     job = Job(id=str(uuid.uuid4()), query=query)
     _jobs[job.id] = job
     return job
@@ -125,3 +142,72 @@ async def process_job(
         # Clean up the caller's temp file (created for file uploads)
         if cleanup_source and os.path.exists(pdf_source):
             os.unlink(pdf_source)
+
+
+async def process_search_job(
+    job: Job,
+    institution: str,
+    llama_api_key: str,
+    anthropic_key: str,
+) -> None:
+    """Search for a source document, then run the extraction pipeline."""
+    job.status = JobStatus.PROCESSING
+
+    # Step 1: Find the source document
+    try:
+        source = await asyncio.to_thread(
+            search_for_source, institution, job.query, anthropic_key
+        )
+        job.source_url = source["url"]
+        job.source_title = source["title"]
+    except Exception as e:
+        job.status = JobStatus.FAILED
+        job.error = f"Could not find a source document: {e}"
+        return
+
+    # Step 2: Detect type and extract
+    url_clean = source["url"].lower().split("?")[0]
+
+    if url_clean.endswith(".pdf"):
+        # Delegate entirely to the existing PDF pipeline
+        await process_job(job, source["url"], llama_api_key, anthropic_key)
+        return
+
+    try:
+        client = anthropic.Anthropic(api_key=anthropic_key)
+
+        if url_clean.endswith((".xlsx", ".xls", ".csv")):
+            table_texts = await asyncio.to_thread(parse_excel, source["url"])
+        else:
+            table_texts = await asyncio.to_thread(parse_html, source["url"])
+
+        if not table_texts:
+            job.status = JobStatus.FAILED
+            job.error = "No tables found in the source document."
+            return
+
+        table_index, reason = await asyncio.to_thread(
+            find_matching_table, table_texts, job.query, client
+        )
+
+        if table_index is None:
+            job.status = JobStatus.FAILED
+            job.error = f"No matching table found: {reason}"
+            return
+
+        if table_index >= len(table_texts):
+            job.status = JobStatus.FAILED
+            job.error = (
+                f"Claude returned table index {table_index} but only "
+                f"{len(table_texts)} table(s) were found. Try rephrasing your query."
+            )
+            return
+
+        job.result = await asyncio.to_thread(
+            extract_from_table, table_texts[table_index], job.query, client
+        )
+        job.status = JobStatus.DONE
+
+    except Exception as e:
+        job.status = JobStatus.FAILED
+        job.error = str(e)

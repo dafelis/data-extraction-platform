@@ -1,11 +1,14 @@
-"""Parse PDFs with LlamaParse and extract markdown table blocks."""
+"""Parse PDFs, Excel files, and HTML pages; extract markdown table blocks."""
 
+import io
 import os
 import re
 import tempfile
 
 import fitz  # pymupdf
+import pandas as pd
 import requests
+from bs4 import BeautifulSoup
 from llama_parse import LlamaParse
 
 
@@ -125,3 +128,76 @@ def render_page(pdf_path: str, page_index: int, output_path: str, dpi: int = 150
     pix = page.get_pixmap(dpi=dpi)
     pix.save(output_path)
     doc.close()
+
+
+# ── Excel and HTML parsers ──────────────────────────────────────────────────────
+
+def _df_to_markdown(df: pd.DataFrame) -> str:
+    """Convert a DataFrame to a markdown table string."""
+    df = df.fillna("").astype(str)
+    headers = list(df.columns)
+    lines = [
+        "| " + " | ".join(str(h) for h in headers) + " |",
+        "| " + " | ".join(["---"] * len(headers)) + " |",
+    ]
+    for row in df.itertuples(index=False):
+        lines.append("| " + " | ".join(str(v) for v in row) + " |")
+    return "\n".join(lines)
+
+
+def parse_excel(source: str) -> list[str]:
+    """Parse an Excel file from a local path or URL.
+
+    Returns a list of markdown table strings, one per non-empty sheet.
+    """
+    if source.startswith("http://") or source.startswith("https://"):
+        resp = requests.get(source, headers=_BROWSER_HEADERS, timeout=60)
+        resp.raise_for_status()
+        file_obj = io.BytesIO(resp.content)
+    else:
+        file_obj = source
+
+    xl = pd.ExcelFile(file_obj)
+    tables = []
+    for sheet_name in xl.sheet_names:
+        df = xl.parse(sheet_name)
+        if not df.empty:
+            tables.append(_df_to_markdown(df))
+    return tables
+
+
+def _html_table_to_markdown(tag) -> str:
+    """Convert a BeautifulSoup <table> element to a markdown table string."""
+    rows = tag.find_all("tr")
+    if not rows:
+        return ""
+    table_data = [
+        [cell.get_text(strip=True) for cell in row.find_all(["th", "td"])]
+        for row in rows
+    ]
+    table_data = [r for r in table_data if any(r)]
+    if not table_data:
+        return ""
+    header = table_data[0]
+    n = len(header)
+    lines = [
+        "| " + " | ".join(header) + " |",
+        "| " + " | ".join(["---"] * n) + " |",
+    ]
+    for row in table_data[1:]:
+        padded = (row + [""] * n)[:n]
+        lines.append("| " + " | ".join(padded) + " |")
+    return "\n".join(lines)
+
+
+def parse_html(url: str) -> list[str]:
+    """Fetch an HTML page and extract all tables as markdown strings."""
+    resp = requests.get(url, headers=_BROWSER_HEADERS, timeout=60)
+    resp.raise_for_status()
+    soup = BeautifulSoup(resp.text, "html.parser")
+    tables = []
+    for tag in soup.find_all("table"):
+        md = _html_table_to_markdown(tag)
+        if md:
+            tables.append(md)
+    return tables

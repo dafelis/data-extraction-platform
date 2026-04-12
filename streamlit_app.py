@@ -17,44 +17,58 @@ st.set_page_config(
 )
 
 st.title("📊 PDF Table Extractor")
-st.caption("Extract structured data from any PDF table using natural language.")
+st.caption("Extract structured data from any PDF, spreadsheet, or webpage using natural language.")
 
 
 # ── Input form ─────────────────────────────────────────────────────────────────
 
-source_type = st.radio("PDF source", ["URL", "Upload file"], horizontal=True)
-
-pdf_url = None
-pdf_file = None
-
-if source_type == "URL":
-    pdf_url = st.text_input(
-        "PDF URL",
-        placeholder="https://example.com/report.pdf",
-    )
-else:
-    pdf_file = st.file_uploader("Upload a PDF", type=["pdf"])
-
 query = st.text_input(
-    "What do you want to extract?",
+    "What information would you like to extract?",
     placeholder="e.g. financed emissions targets by sector",
 )
 
-ready = query and (pdf_url or pdf_file)
+st.write("**Source**")
+input_mode = st.radio(
+    "Source",
+    ["Paste a URL", "Upload a file", "Institution name"],
+    horizontal=True,
+    label_visibility="collapsed",
+)
+
+pdf_url = None
+pdf_file = None
+institution = None
+
+if input_mode == "Paste a URL":
+    pdf_url = st.text_input("URL", placeholder="https://example.com/report.pdf")
+elif input_mode == "Upload a file":
+    pdf_file = st.file_uploader("Upload a PDF", type=["pdf"])
+else:
+    institution = st.text_input(
+        "Institution name",
+        placeholder="e.g. HSBC, Barclays, Shell",
+    )
+
+ready = query and (pdf_url or pdf_file or institution)
 
 if st.button("Extract", type="primary", disabled=not ready):
     with st.spinner("Submitting job..."):
         try:
-            if source_type == "URL":
+            if input_mode == "Paste a URL":
                 resp = requests.post(
                     f"{API_URL}/jobs",
                     data={"pdf_url": pdf_url, "query": query},
                 )
-            else:
+            elif input_mode == "Upload a file":
                 resp = requests.post(
                     f"{API_URL}/jobs/upload",
                     files={"file": (pdf_file.name, pdf_file, "application/pdf")},
                     data={"query": query},
+                )
+            else:
+                resp = requests.post(
+                    f"{API_URL}/jobs/search",
+                    data={"institution": institution, "query": query},
                 )
 
             if resp.status_code == 202:
@@ -71,7 +85,7 @@ if st.button("Extract", type="primary", disabled=not ready):
 # ── Poll for completion ────────────────────────────────────────────────────────
 
 if "job_id" in st.session_state and st.session_state.get("job_result") is None:
-    with st.spinner("Processing PDF — this usually takes 30–60 seconds…"):
+    with st.spinner("Processing — this usually takes 30–60 seconds…"):
         while True:
             time.sleep(3)
             resp = requests.get(f"{API_URL}/jobs/{st.session_state['job_id']}")
@@ -227,8 +241,16 @@ if st.session_state.get("job_result"):
                 )
 
         with right:
-            page_num = data.get("page_number", "?")
-            st.subheader(f"Source — page {page_num}")
+            if data.get("source_url"):
+                st.subheader("Source found")
+                if data.get("source_title"):
+                    st.write(data["source_title"])
+                st.markdown(f"[{data['source_url']}]({data['source_url']})")
+                if data.get("page_number"):
+                    st.caption(f"Extracted from page {data['page_number']}")
+            elif data.get("page_number"):
+                st.subheader(f"Source — page {data['page_number']}")
+
             if data.get("screenshot_url"):
                 img_resp = requests.get(data["screenshot_url"])
                 st.image(img_resp.content, use_container_width=True)
