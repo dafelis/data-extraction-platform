@@ -6,18 +6,34 @@ import anthropic
 from duckduckgo_search import DDGS
 
 
+def _ddg_search(query: str, max_results: int = 10) -> list:
+    with DDGS() as ddgs:
+        return list(ddgs.text(query, max_results=max_results))
+
+
 def search_for_source(institution: str, query: str, anthropic_key: str) -> dict:
     """Search DuckDuckGo for the best source document for institution + query.
 
     Returns a dict with keys: url, title
     """
-    search_query = f'"{institution}" {query} annual report'
+    # Try progressively simpler queries until we get results
+    candidates = [
+        f"{institution} {query} annual report",
+        f"{institution} {query} report",
+        f"{institution} {query}",
+    ]
 
-    with DDGS() as ddgs:
-        results = list(ddgs.text(search_query, max_results=10))
+    results = []
+    for search_query in candidates:
+        results = _ddg_search(search_query)
+        if results:
+            break
 
     if not results:
-        raise ValueError(f"No search results found for: {search_query}")
+        raise ValueError(
+            f"No search results found for '{institution} {query}'. "
+            "Try a different institution name or check your internet connection."
+        )
 
     # Use Claude Haiku (fast + cheap) to pick the most relevant result
     client = anthropic.Anthropic(api_key=anthropic_key)
