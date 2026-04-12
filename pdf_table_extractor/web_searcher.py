@@ -1,51 +1,38 @@
-"""Search the web for a relevant source document using DuckDuckGo."""
+"""Search the web for a relevant source document using Exa."""
 
 import json
 
 import anthropic
-from duckduckgo_search import DDGS
+from exa_py import Exa
 
 
-def _ddg_search(query: str, max_results: int = 10) -> list:
-    with DDGS() as ddgs:
-        return list(ddgs.text(query, max_results=max_results))
-
-
-def search_for_source(institution: str, query: str, anthropic_key: str) -> dict:
-    """Search DuckDuckGo for the best source document for institution + query.
+def search_for_source(institution: str, query: str, anthropic_key: str, exa_key: str) -> dict:
+    """Search for the best source document for institution + query using Exa.
 
     Returns a dict with keys: url, title
     """
-    # Try progressively simpler queries until we get results
-    candidates = [
-        f"{institution} {query} annual report",
-        f"{institution} {query} report",
-        f"{institution} {query}",
-    ]
+    exa = Exa(api_key=exa_key)
+    search_query = f"{institution} {query}"
 
-    results = []
-    for search_query in candidates:
-        results = _ddg_search(search_query)
-        if results:
-            break
+    response = exa.search(search_query, num_results=10, type="auto")
+    results = response.results
 
     if not results:
         raise ValueError(
             f"No search results found for '{institution} {query}'. "
-            "Try a different institution name or check your internet connection."
+            "Try a different institution name or rephrase your query."
         )
 
     # Use Claude Haiku (fast + cheap) to pick the most relevant result
     client = anthropic.Anthropic(api_key=anthropic_key)
 
     results_text = "\n".join(
-        f"{i + 1}. Title: {r.get('title', '')}\n"
-        f"   URL: {r.get('href', '')}\n"
-        f"   Snippet: {r.get('body', '')}"
+        f"{i + 1}. Title: {r.title or '(no title)'}\n"
+        f"   URL: {r.url}"
         for i, r in enumerate(results)
     )
 
-    response = client.messages.create(
+    response_msg = client.messages.create(
         model="claude-haiku-4-5-20251001",
         max_tokens=256,
         messages=[
@@ -63,7 +50,7 @@ def search_for_source(institution: str, query: str, anthropic_key: str) -> dict:
         ],
     )
 
-    raw = response.content[0].text.strip()
+    raw = response_msg.content[0].text.strip()
     if raw.startswith("```"):
         raw = raw.split("```")[1]
         if raw.startswith("json"):

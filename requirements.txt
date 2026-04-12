@@ -1,6 +1,6 @@
 anthropic
 beautifulsoup4
-duckduckgo-search
+exa-py
 fastapi
 llama-parse
 openpyxl

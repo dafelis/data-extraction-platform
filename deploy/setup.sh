@@ -30,6 +30,7 @@ echo "==> Creating .env file (you must fill in your API keys)..."
 cat > .env <<'EOF'
 ANTHROPIC_API_KEY=your_anthropic_api_key_here
 LLAMA_CLOUD_API_KEY=your_llama_cloud_api_key_here
+EXA_API_KEY=your_exa_api_key_here
 EOF
 
 echo "==> Installing systemd services..."

@@ -24,6 +24,7 @@ load_dotenv()
 
 ANTHROPIC_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 LLAMA_KEY = os.environ.get("LLAMA_CLOUD_API_KEY", "")
+EXA_KEY = os.environ.get("EXA_API_KEY", "")
 
 app = FastAPI(
     title="PDF Table Extractor",
@@ -145,7 +146,7 @@ async def submit_job_search(
     query: str = Form(..., description="Natural language description of the data to extract"),
 ):
     job = create_search_job(query, institution)
-    background_tasks.add_task(process_search_job, job, institution, LLAMA_KEY, ANTHROPIC_KEY)
+    background_tasks.add_task(process_search_job, job, institution, LLAMA_KEY, ANTHROPIC_KEY, EXA_KEY)
     return JobSubmitted(job_id=job.id, status=job.status)
 
 
