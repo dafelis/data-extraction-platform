@@ -52,7 +52,7 @@ def find_matching_table(
                                 "type": "object",
                                 "properties": {
                                     "index": {"type": "integer"},
-                                    "score": {"type": "integer", "minimum": 0, "maximum": 100},
+                                    "score": {"type": "integer"},
                                 },
                                 "required": ["index", "score"],
                                 "additionalProperties": False,
