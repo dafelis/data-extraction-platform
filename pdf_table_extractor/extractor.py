@@ -18,26 +18,29 @@ def find_matching_table(
     if not tables:
         return [], "No tables found in the document."
 
+    # Use truncated previews for ranking — headers + a few rows is enough
+    # to identify relevance without hitting token limits
     tables_text = "\n\n".join(
-        f"TABLE {i}:\n{table}" for i, table in enumerate(tables)
+        f"TABLE {i}:\n{table[:600]}{'...' if len(table) > 600 else ''}"
+        for i, table in enumerate(tables)
     )
 
     with client.messages.stream(
-        model="claude-opus-4-6",
+        model="claude-haiku-4-5-20251001",
         max_tokens=4096,
         system=(
             "You are an expert at identifying relevant tables in documents. "
-            "Given a list of tables and a user query, rank ALL tables from best to worst match "
+            "Given a list of table previews and a user query, rank ALL tables from best to worst match "
             "and assign each a relevance score from 0 to 100 (100 = perfect match, 0 = completely unrelated). "
             "Every table must appear in the ranking. Return an empty array only if there are no tables at all. "
-            "Keep the reason field brief (one sentence)."
+            "Keep the reason field to one sentence."
         ),
         messages=[
             {
                 "role": "user",
                 "content": (
                     f"User is looking for: {query}\n\n"
-                    f"Tables found in the document:\n\n{tables_text}"
+                    f"Table previews from the document:\n\n{tables_text}"
                 ),
             }
         ],
