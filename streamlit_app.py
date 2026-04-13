@@ -230,7 +230,7 @@ if st.session_state.get("job_result"):
                 except Exception:
                     st.json(result)
 
-            btn_col1, btn_col2 = st.columns([1, 1])
+            btn_col1, btn_col2, btn_col3 = st.columns(3)
             with btn_col1:
                 if data.get("has_next_table"):
                     if st.button("Try next match", type="secondary", use_container_width=True):
@@ -249,6 +249,18 @@ if st.session_state.get("job_result"):
                             st.rerun()
                         else:
                             st.error(f"Failed: {resp.text}")
+            with btn_col3:
+                if data.get("has_next_source"):
+                    if st.button("Try next source", type="secondary", use_container_width=True):
+                        with st.spinner("Trying next source…"):
+                            resp = requests.post(
+                                f"{API_URL}/jobs/{st.session_state['job_id']}/next-source"
+                            )
+                            if resp.status_code == 202:
+                                st.session_state["job_result"] = None
+                                st.rerun()
+                            else:
+                                st.error(f"Failed: {resp.text}")
 
             dl1, dl2, dl3 = st.columns(3)
             with dl1:
