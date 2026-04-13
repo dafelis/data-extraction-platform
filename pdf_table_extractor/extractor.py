@@ -24,12 +24,13 @@ def find_matching_table(
 
     with client.messages.stream(
         model="claude-opus-4-6",
-        max_tokens=2048,
+        max_tokens=4096,
         system=(
             "You are an expert at identifying relevant tables in documents. "
             "Given a list of tables and a user query, rank ALL tables from best to worst match "
             "and assign each a relevance score from 0 to 100 (100 = perfect match, 0 = completely unrelated). "
-            "Every table must appear in the ranking. Return an empty array only if there are no tables at all."
+            "Every table must appear in the ranking. Return an empty array only if there are no tables at all. "
+            "Keep the reason field brief (one sentence)."
         ),
         messages=[
             {
