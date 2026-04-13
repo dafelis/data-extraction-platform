@@ -6,7 +6,13 @@ import anthropic
 from exa_py import Exa
 
 
-def search_for_source(institution: str, query: str, anthropic_key: str, exa_key: str) -> dict:
+def search_for_source(
+    institution: str,
+    query: str,
+    anthropic_key: str,
+    exa_key: str,
+    clarification: str = "",
+) -> dict:
     """Search for source documents for institution + query using Exa.
 
     Returns:
@@ -15,6 +21,8 @@ def search_for_source(institution: str, query: str, anthropic_key: str, exa_key:
     """
     exa = Exa(api_key=exa_key)
     search_query = f"{institution} {query} annual report sustainability report"
+    if clarification:
+        search_query = f"{search_query} {clarification}"
 
     response = exa.search(search_query, num_results=10, type="auto")
     results = response.results
@@ -39,6 +47,11 @@ def search_for_source(institution: str, query: str, anthropic_key: str, exa_key:
         for i, r in enumerate(sorted_results)
     )
 
+    clarification_note = (
+        f"\nImportant clarification from the user: '{clarification}'"
+        if clarification else ""
+    )
+
     response_msg = client.messages.create(
         model="claude-haiku-4-5-20251001",
         max_tokens=1024,
@@ -46,11 +59,13 @@ def search_for_source(institution: str, query: str, anthropic_key: str, exa_key:
             {
                 "role": "user",
                 "content": (
-                    f"I'm looking for data about '{query}' from '{institution}'.\n\n"
+                    f"I'm looking for data about '{query}' from '{institution}'.{clarification_note}\n\n"
                     f"Search results:\n{results_text}\n\n"
                     "Rank these from most to least likely to contain the requested data. "
                     "Strongly prefer PDF reports, sustainability reports, annual reports, "
                     "and regulatory filings over general web pages or news articles. "
+                    "Prefer reports from the parent/group company rather than subsidiaries "
+                    "or regional divisions, unless the query specifically refers to a subsidiary. "
                     "Include only results with a reasonable chance of containing the data.\n"
                     'Reply with JSON only: {"ranked": [{"url": "<url>", "title": "<title>"}, ...]}'
                 ),

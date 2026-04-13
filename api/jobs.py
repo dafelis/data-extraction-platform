@@ -242,13 +242,14 @@ async def process_search_job(
     llama_api_key: str,
     anthropic_key: str,
     exa_key: str,
+    clarification: str = "",
 ) -> None:
     """Search for a source document, then run the extraction pipeline."""
     job.status = JobStatus.PROCESSING
 
     try:
         source = await asyncio.to_thread(
-            search_for_source, institution, job.query, anthropic_key, exa_key
+            search_for_source, institution, job.query, anthropic_key, exa_key, clarification
         )
         job.source_url = source["url"]
         job.source_title = source["title"]

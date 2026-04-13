@@ -38,6 +38,7 @@ input_mode = st.radio(
 pdf_url = None
 pdf_file = None
 institution = None
+clarification = ""
 
 if input_mode == "Paste a URL":
     pdf_url = st.text_input("URL", placeholder="https://example.com/report.pdf")
@@ -47,6 +48,10 @@ else:
     institution = st.text_input(
         "Institution name",
         placeholder="e.g. HSBC, Barclays, Shell",
+    )
+    clarification = st.text_input(
+        "Clarifying detail (optional)",
+        placeholder="e.g. 'group level not subsidiary', 'UK operations', ticker symbol",
     )
 
 ready = query and (pdf_url or pdf_file or institution)
@@ -68,7 +73,7 @@ if st.button("Extract", type="primary", disabled=not ready):
             else:
                 resp = requests.post(
                     f"{API_URL}/jobs/search",
-                    data={"institution": institution, "query": query},
+                    data={"institution": institution, "query": query, "clarification": clarification},
                 )
 
             if resp.status_code == 202:
@@ -216,6 +221,11 @@ if st.session_state.get("job_result"):
         left, right = st.columns([3, 2])
 
         with left:
+            if data.get("source_url"):
+                source_label = data.get("source_title") or data["source_url"]
+                page_note = f" · page {data['page_number']}" if data.get("page_number") else ""
+                st.info(f"**Source:** [{source_label}]({data['source_url']}){page_note}")
+
             st.subheader("Extracted data")
             result = data["result"]
             rows = find_rows(result)
@@ -289,15 +299,10 @@ if st.session_state.get("job_result"):
                 )
 
         with right:
-            if data.get("source_url"):
-                st.subheader("Source found")
-                if data.get("source_title"):
-                    st.write(data["source_title"])
-                st.markdown(f"[{data['source_url']}]({data['source_url']})")
-                if data.get("page_number"):
-                    st.caption(f"Extracted from page {data['page_number']}")
-            elif data.get("page_number"):
+            if data.get("page_number") and not data.get("source_url"):
                 st.subheader(f"Source — page {data['page_number']}")
+            elif data.get("page_number"):
+                st.subheader(f"Page {data['page_number']}")
 
             if data.get("screenshot_url"):
                 img_resp = requests.get(data["screenshot_url"])

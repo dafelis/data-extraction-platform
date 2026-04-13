@@ -156,9 +156,10 @@ async def submit_job_search(
     background_tasks: BackgroundTasks,
     institution: str = Form(..., description="Name of the institution to search for"),
     query: str = Form(..., description="Natural language description of the data to extract"),
+    clarification: str = Form("", description="Optional clarifying detail, e.g. 'group level not subsidiary', ticker symbol, or country"),
 ):
     job = create_search_job(query, institution)
-    background_tasks.add_task(process_search_job, job, institution, LLAMA_KEY, ANTHROPIC_KEY, EXA_KEY)
+    background_tasks.add_task(process_search_job, job, institution, LLAMA_KEY, ANTHROPIC_KEY, EXA_KEY, clarification)
     return JobSubmitted(job_id=job.id, status=job.status)
 
 
