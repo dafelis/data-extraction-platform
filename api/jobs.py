@@ -344,6 +344,7 @@ async def advance_source_job(job: Job, llama_api_key: str, anthropic_key: str) -
     candidate = job.source_candidates[next_rank]
     job.source_url = candidate["url"]
     job.source_title = candidate["title"]
+    job.status = JobStatus.PROCESSING
 
     # Reset all extraction state for the new source
     job.table_texts = []

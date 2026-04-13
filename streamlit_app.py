@@ -145,7 +145,7 @@ if st.session_state.get("job_result"):
     data = st.session_state["job_result"]
 
     if data["status"] == "failed":
-        error_msg = data.get("error", "Unknown error")
+        error_msg = data.get("error") or "Unknown error"
 
         if error_msg.startswith("FORBIDDEN_URL:"):
             st.error(
