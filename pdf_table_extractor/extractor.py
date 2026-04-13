@@ -27,9 +27,9 @@ def find_matching_table(
         max_tokens=2048,
         system=(
             "You are an expert at identifying relevant tables in documents. "
-            "Given a list of tables and a user query, rank all tables that could "
-            "plausibly match the query from best to worst. Only include tables with "
-            "at least some relevance. Return an empty array if no table is a reasonable match."
+            "Given a list of tables and a user query, rank ALL tables from best to worst match. "
+            "Every table must appear in the ranking — put the most relevant first, "
+            "least relevant last. Return an empty array only if there are no tables at all."
         ),
         messages=[
             {
@@ -49,7 +49,7 @@ def find_matching_table(
                         "ranked_indices": {
                             "type": "array",
                             "items": {"type": "integer"},
-                            "description": "Table indices ordered best to worst match. Empty if no match.",
+                            "description": "All table indices ordered best to worst match. Must include every table.",
                         },
                         "reason": {"type": "string"},
                     },
