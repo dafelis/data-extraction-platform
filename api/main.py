@@ -14,6 +14,7 @@ from api.jobs import (
     SCREENSHOTS_DIR,
     JobStatus,
     advance_job,
+    advance_source_job,
     create_job,
     create_search_job,
     expand_job,
@@ -58,6 +59,7 @@ class JobResult(BaseModel):
     source_url: str | None = None
     source_title: str | None = None
     has_next_table: bool = False
+    has_next_source: bool = False
     error: str | None = None
 
 
@@ -66,6 +68,10 @@ def _to_job_result(job, base_url: str) -> JobResult:
     if job.screenshot_filename:
         screenshot_url = f"{base_url}screenshots/{job.screenshot_filename}"
     has_next_table = bool(job.ranked_indices) and job.current_rank < len(job.ranked_indices) - 1
+    has_next_source = (
+        bool(job.source_candidates)
+        and job.current_source_rank < len(job.source_candidates) - 1
+    )
     return JobResult(
         job_id=job.id,
         status=job.status,
@@ -75,6 +81,7 @@ def _to_job_result(job, base_url: str) -> JobResult:
         source_url=job.source_url,
         source_title=job.source_title,
         has_next_table=has_next_table,
+        has_next_source=has_next_source,
         error=job.error,
     )
 
@@ -184,6 +191,22 @@ async def expand_table(job_id: str, background_tasks: BackgroundTasks):
     if not job.ranked_indices:
         raise HTTPException(status_code=400, detail="No table has been matched yet")
     background_tasks.add_task(expand_job, job, ANTHROPIC_KEY)
+    return JobSubmitted(job_id=job.id, status=job.status)
+
+
+@app.post(
+    "/jobs/{job_id}/next-source",
+    response_model=JobSubmitted,
+    status_code=202,
+    summary="Try the next candidate source document",
+)
+async def try_next_source(job_id: str, background_tasks: BackgroundTasks):
+    job = get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if not job.source_candidates or job.current_source_rank >= len(job.source_candidates) - 1:
+        raise HTTPException(status_code=400, detail="No more candidate sources available")
+    background_tasks.add_task(advance_source_job, job, LLAMA_KEY, ANTHROPIC_KEY)
     return JobSubmitted(job_id=job.id, status=job.status)
 
 

@@ -198,8 +198,19 @@ if st.session_state.get("job_result"):
             st.error(f"Extraction failed: {error_msg}")
             if data.get("source_url"):
                 st.caption(
-                    f"Source searched: [{data.get('source_title') or data['source_url']}]({data['source_url']})"
+                    f"Source tried: [{data.get('source_title') or data['source_url']}]({data['source_url']})"
                 )
+            if data.get("has_next_source"):
+                if st.button("Try next source", type="secondary"):
+                    with st.spinner("Trying next source…"):
+                        resp = requests.post(
+                            f"{API_URL}/jobs/{st.session_state['job_id']}/next-source"
+                        )
+                        if resp.status_code == 202:
+                            st.session_state["job_result"] = None
+                            st.rerun()
+                        else:
+                            st.error(f"Failed: {resp.text}")
 
     else:
         left, right = st.columns([3, 2])

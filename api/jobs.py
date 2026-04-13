@@ -10,9 +10,15 @@ from typing import Optional
 
 import anthropic
 
-from pdf_table_extractor.extractor import extract_from_table, extract_full_table, find_matching_table
+from pdf_table_extractor.extractor import (
+    extract_from_table,
+    extract_from_text,
+    extract_full_table,
+    find_matching_table,
+)
 from pdf_table_extractor.parser import (
     ForbiddenURLError,
+    extract_html_text,
     extract_tables,
     parse_excel,
     parse_html,
@@ -52,6 +58,9 @@ class Job:
     table_page_numbers: list = field(default_factory=list)   # 0-based, PDF only
     screenshot_map: dict = field(default_factory=dict)        # table_index -> filename
     prefetched_results: dict = field(default_factory=dict)    # rank -> extracted result
+    # For "try next source" — populated for institution-search jobs
+    source_candidates: list = field(default_factory=list)     # [{url, title}, ...]
+    current_source_rank: int = 0
 
 
 # In-memory job store — replace with Redis for multi-worker / Lambda deployments
@@ -168,47 +177,28 @@ async def process_job(
             os.unlink(pdf_source)
 
 
-async def process_search_job(
-    job: Job,
-    institution: str,
-    llama_api_key: str,
-    anthropic_key: str,
-    exa_key: str,
-) -> None:
-    """Search for a source document, then run the extraction pipeline."""
-    job.status = JobStatus.PROCESSING
-
-    # Step 1: Find the source document
-    try:
-        source = await asyncio.to_thread(
-            search_for_source, institution, job.query, anthropic_key, exa_key
-        )
-        job.source_url = source["url"]
-        job.source_title = source["title"]
-    except Exception as e:
-        job.status = JobStatus.FAILED
-        job.error = f"Could not find a source document: {e}"
-        return
-
-    # Step 2: Detect type and extract
-    url_clean = source["url"].lower().split("?")[0]
-
-    if url_clean.endswith(".pdf"):
-        # Delegate entirely to the existing PDF pipeline
-        await process_job(job, source["url"], llama_api_key, anthropic_key)
-        return
-
+async def _process_non_pdf_source(job: Job, url: str, anthropic_key: str) -> None:
+    """Handle Excel/HTML source: table extraction with full-text fallback."""
     try:
         client = anthropic.Anthropic(api_key=anthropic_key)
+        url_clean = url.lower().split("?")[0]
 
         if url_clean.endswith((".xlsx", ".xls", ".csv")):
-            table_texts = await asyncio.to_thread(parse_excel, source["url"])
+            table_texts = await asyncio.to_thread(parse_excel, url)
         else:
-            table_texts = await asyncio.to_thread(parse_html, source["url"])
+            table_texts = await asyncio.to_thread(parse_html, url)
 
         if not table_texts:
-            job.status = JobStatus.FAILED
-            job.error = "No tables found in the source document."
+            # Fall back to full-page text extraction
+            page_text = await asyncio.to_thread(extract_html_text, url)
+            if not page_text.strip():
+                job.status = JobStatus.FAILED
+                job.error = "No tables or text content found in the source document."
+                return
+            job.result = await asyncio.to_thread(
+                extract_from_text, page_text, job.query, client
+            )
+            job.status = JobStatus.DONE
             return
 
         ranked_indices, reason = await asyncio.to_thread(
@@ -220,7 +210,6 @@ async def process_search_job(
             job.error = f"No matching table found: {reason}"
             return
 
-        # Store for "try next match"
         job.table_texts = table_texts
         job.ranked_indices = ranked_indices
         job.current_rank = 0
@@ -239,9 +228,42 @@ async def process_search_job(
         )
         job.status = JobStatus.DONE
 
+        if len(ranked_indices) > 1:
+            asyncio.create_task(_prefetch_extractions(job, client))
+
     except Exception as e:
         job.status = JobStatus.FAILED
         job.error = str(e)
+
+
+async def process_search_job(
+    job: Job,
+    institution: str,
+    llama_api_key: str,
+    anthropic_key: str,
+    exa_key: str,
+) -> None:
+    """Search for a source document, then run the extraction pipeline."""
+    job.status = JobStatus.PROCESSING
+
+    try:
+        source = await asyncio.to_thread(
+            search_for_source, institution, job.query, anthropic_key, exa_key
+        )
+        job.source_url = source["url"]
+        job.source_title = source["title"]
+        job.source_candidates = source["candidates"]
+        job.current_source_rank = 0
+    except Exception as e:
+        job.status = JobStatus.FAILED
+        job.error = f"Could not find a source document: {e}"
+        return
+
+    url_clean = source["url"].lower().split("?")[0]
+    if url_clean.endswith(".pdf"):
+        await process_job(job, source["url"], llama_api_key, anthropic_key)
+    else:
+        await _process_non_pdf_source(job, source["url"], anthropic_key)
 
 
 async def _prefetch_extractions(job: Job, client: anthropic.Anthropic) -> None:
@@ -310,3 +332,33 @@ async def expand_job(job: Job, anthropic_key: str) -> None:
     except Exception as e:
         job.status = JobStatus.FAILED
         job.error = str(e)
+
+
+async def advance_source_job(job: Job, llama_api_key: str, anthropic_key: str) -> None:
+    """Try the next candidate source document (for 'try next source')."""
+    next_rank = job.current_source_rank + 1
+    if next_rank >= len(job.source_candidates):
+        return
+
+    job.current_source_rank = next_rank
+    candidate = job.source_candidates[next_rank]
+    job.source_url = candidate["url"]
+    job.source_title = candidate["title"]
+
+    # Reset all extraction state for the new source
+    job.table_texts = []
+    job.ranked_indices = []
+    job.current_rank = 0
+    job.table_page_numbers = []
+    job.screenshot_map = {}
+    job.prefetched_results = {}
+    job.screenshot_filename = None
+    job.page_number = None
+    job.result = None
+    job.error = None
+
+    url_clean = candidate["url"].lower().split("?")[0]
+    if url_clean.endswith(".pdf"):
+        await process_job(job, candidate["url"], llama_api_key, anthropic_key)
+    else:
+        await _process_non_pdf_source(job, candidate["url"], anthropic_key)

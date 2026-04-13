@@ -201,3 +201,18 @@ def parse_html(url: str) -> list[str]:
         if md:
             tables.append(md)
     return tables
+
+
+def extract_html_text(url: str) -> str:
+    """Fetch an HTML page and return its clean text content.
+
+    Used as a fallback when no <table> elements are found.
+    Capped at 50,000 characters to stay within Claude's context.
+    """
+    resp = requests.get(url, headers=_BROWSER_HEADERS, timeout=60)
+    resp.raise_for_status()
+    soup = BeautifulSoup(resp.text, "html.parser")
+    for tag in soup(["script", "style", "nav", "footer", "header"]):
+        tag.decompose()
+    text = soup.get_text(separator="\n", strip=True)
+    return text[:50_000]

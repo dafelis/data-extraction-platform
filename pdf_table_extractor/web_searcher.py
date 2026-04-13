@@ -7,12 +7,14 @@ from exa_py import Exa
 
 
 def search_for_source(institution: str, query: str, anthropic_key: str, exa_key: str) -> dict:
-    """Search for the best source document for institution + query using Exa.
+    """Search for source documents for institution + query using Exa.
 
-    Returns a dict with keys: url, title
+    Returns:
+        {url, title, candidates: [{url, title}, ...]}
+        where candidates is a ranked list of all plausible sources.
     """
     exa = Exa(api_key=exa_key)
-    search_query = f"{institution} {query}"
+    search_query = f"{institution} {query} annual report sustainability report"
 
     response = exa.search(search_query, num_results=10, type="auto")
     results = response.results
@@ -23,28 +25,34 @@ def search_for_source(institution: str, query: str, anthropic_key: str, exa_key:
             "Try a different institution name or rephrase your query."
         )
 
-    # Use Claude Haiku (fast + cheap) to pick the most relevant result
+    # Sort so PDF URLs appear first — they tend to be better structured sources
+    pdf_results = [r for r in results if r.url.lower().split("?")[0].endswith(".pdf")]
+    other_results = [r for r in results if not r.url.lower().split("?")[0].endswith(".pdf")]
+    sorted_results = pdf_results + other_results
+
+    # Use Claude Haiku to rank all results, preferring official documents
     client = anthropic.Anthropic(api_key=anthropic_key)
 
     results_text = "\n".join(
         f"{i + 1}. Title: {r.title or '(no title)'}\n"
         f"   URL: {r.url}"
-        for i, r in enumerate(results)
+        for i, r in enumerate(sorted_results)
     )
 
     response_msg = client.messages.create(
         model="claude-haiku-4-5-20251001",
-        max_tokens=256,
+        max_tokens=1024,
         messages=[
             {
                 "role": "user",
                 "content": (
                     f"I'm looking for data about '{query}' from '{institution}'.\n\n"
                     f"Search results:\n{results_text}\n\n"
-                    "Which result is most likely to be an official source document "
-                    "(annual report, sustainability report, regulatory filing, or data page) "
-                    "that contains this data?\n"
-                    'Reply with JSON only: {"index": <1-based>, "url": "<url>", "title": "<title>"}'
+                    "Rank these from most to least likely to contain the requested data. "
+                    "Strongly prefer PDF reports, sustainability reports, annual reports, "
+                    "and regulatory filings over general web pages or news articles. "
+                    "Include only results with a reasonable chance of containing the data.\n"
+                    'Reply with JSON only: {"ranked": [{"url": "<url>", "title": "<title>"}, ...]}'
                 ),
             }
         ],
@@ -56,5 +64,17 @@ def search_for_source(institution: str, query: str, anthropic_key: str, exa_key:
         if raw.startswith("json"):
             raw = raw[4:]
 
-    picked = json.loads(raw.strip())
-    return {"url": picked["url"], "title": picked["title"]}
+    parsed = json.loads(raw.strip())
+    ranked = parsed.get("ranked", [])
+
+    if not ranked:
+        raise ValueError(
+            f"Could not identify a suitable source for '{institution} {query}'. "
+            "Try rephrasing your query."
+        )
+
+    return {
+        "url": ranked[0]["url"],
+        "title": ranked[0]["title"],
+        "candidates": ranked,
+    }

@@ -69,6 +69,47 @@ def find_matching_table(
     return data["ranked_indices"], data["reason"]
 
 
+def extract_from_text(
+    text: str,
+    query: str,
+    client: anthropic.Anthropic,
+) -> dict:
+    """Extract relevant data from free-form page text using Claude.
+
+    Used as a fallback when no HTML tables are found.
+    """
+    with client.messages.stream(
+        model="claude-opus-4-6",
+        max_tokens=8192,
+        system=(
+            "You are an expert at finding and extracting structured information from "
+            "web pages and documents. Given a body of text and a user query, find the "
+            "relevant data and return it as clean, structured JSON. Use arrays of objects "
+            "for tabular data. Return raw JSON only, with no markdown code fences or explanation."
+        ),
+        messages=[
+            {
+                "role": "user",
+                "content": (
+                    f"Request: {query}\n\n"
+                    f"Document text:\n{text}\n\n"
+                    "Extract the relevant information as structured JSON."
+                ),
+            }
+        ],
+    ) as stream:
+        final_message = stream.get_final_message()
+
+    text_out = next((b.text for b in final_message.content if b.type == "text"), None)
+    if text_out is None:
+        raise ValueError("Claude returned no text response.")
+    text_out = text_out.strip()
+    if text_out.startswith("```"):
+        text_out = text_out.split("\n", 1)[1]
+        text_out = text_out.rsplit("```", 1)[0]
+    return json.loads(text_out.strip())
+
+
 def extract_full_table(
     table: str,
     client: anthropic.Anthropic,
