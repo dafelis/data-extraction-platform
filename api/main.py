@@ -60,6 +60,7 @@ class JobResult(BaseModel):
     source_title: str | None = None
     has_next_table: bool = False
     has_next_source: bool = False
+    table_relevance_score: int | None = None
     error: str | None = None
 
 
@@ -68,6 +69,12 @@ def _to_job_result(job, base_url: str) -> JobResult:
     if job.screenshot_filename:
         screenshot_url = f"{base_url}screenshots/{job.screenshot_filename}"
     has_next_table = bool(job.ranked_indices) and job.current_rank < len(job.ranked_indices) - 1
+    current_table_index = (
+        job.ranked_indices[job.current_rank] if job.ranked_indices else None
+    )
+    table_relevance_score = (
+        job.table_scores.get(current_table_index) if current_table_index is not None else None
+    )
     has_next_source = (
         bool(job.source_candidates)
         and job.current_source_rank < len(job.source_candidates) - 1
@@ -82,6 +89,7 @@ def _to_job_result(job, base_url: str) -> JobResult:
         source_title=job.source_title,
         has_next_table=has_next_table,
         has_next_source=has_next_source,
+        table_relevance_score=table_relevance_score,
         error=job.error,
     )
 

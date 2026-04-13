@@ -9,11 +9,11 @@ def find_matching_table(
     tables: list[str],
     query: str,
     client: anthropic.Anthropic,
-) -> tuple[list[int], str]:
+) -> tuple[list[dict], str]:
     """Ask Claude to rank all tables by relevance to the user's query.
 
-    Returns (ranked_indices, reason). ranked_indices is an ordered list of
-    table indices from best to worst match; empty list if no table matches.
+    Returns (ranked, reason) where ranked is a list of dicts ordered best to
+    worst: [{index: int, score: int}, ...]. score is 0-100. Empty if no tables.
     """
     if not tables:
         return [], "No tables found in the document."
@@ -27,9 +27,9 @@ def find_matching_table(
         max_tokens=2048,
         system=(
             "You are an expert at identifying relevant tables in documents. "
-            "Given a list of tables and a user query, rank ALL tables from best to worst match. "
-            "Every table must appear in the ranking — put the most relevant first, "
-            "least relevant last. Return an empty array only if there are no tables at all."
+            "Given a list of tables and a user query, rank ALL tables from best to worst match "
+            "and assign each a relevance score from 0 to 100 (100 = perfect match, 0 = completely unrelated). "
+            "Every table must appear in the ranking. Return an empty array only if there are no tables at all."
         ),
         messages=[
             {
@@ -46,14 +46,22 @@ def find_matching_table(
                 "schema": {
                     "type": "object",
                     "properties": {
-                        "ranked_indices": {
+                        "ranked": {
                             "type": "array",
-                            "items": {"type": "integer"},
-                            "description": "All table indices ordered best to worst match. Must include every table.",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "index": {"type": "integer"},
+                                    "score": {"type": "integer", "minimum": 0, "maximum": 100},
+                                },
+                                "required": ["index", "score"],
+                                "additionalProperties": False,
+                            },
+                            "description": "All tables ordered best to worst, each with a 0-100 relevance score.",
                         },
                         "reason": {"type": "string"},
                     },
-                    "required": ["ranked_indices", "reason"],
+                    "required": ["ranked", "reason"],
                     "additionalProperties": False,
                 },
             }
@@ -66,7 +74,7 @@ def find_matching_table(
         raise ValueError("Claude returned no text response. Content blocks: "
                          + str([b.type for b in final_message.content]))
     data = json.loads(text)
-    return data["ranked_indices"], data["reason"]
+    return data["ranked"], data["reason"]
 
 
 def extract_from_text(

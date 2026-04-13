@@ -58,6 +58,7 @@ class Job:
     table_page_numbers: list = field(default_factory=list)   # 0-based, PDF only
     screenshot_map: dict = field(default_factory=dict)        # table_index -> filename
     prefetched_results: dict = field(default_factory=dict)    # rank -> extracted result
+    table_scores: dict = field(default_factory=dict)          # table_index -> 0-100 score
     # For "try next source" — populated for institution-search jobs
     source_candidates: list = field(default_factory=list)     # [{url, title}, ...]
     current_source_rank: int = 0
@@ -114,18 +115,19 @@ async def process_job(
             return
 
         table_texts = [text for text, _ in table_pairs]
-        ranked_indices, reason = await asyncio.to_thread(
+        ranked, reason = await asyncio.to_thread(
             find_matching_table, table_texts, job.query, client
         )
 
-        if not ranked_indices:
+        if not ranked:
             job.status = JobStatus.FAILED
             job.error = f"No matching table found: {reason}"
             return
 
-        # Store for "try next match"
+        ranked_indices = [item["index"] for item in ranked]
         job.table_texts = table_texts
         job.ranked_indices = ranked_indices
+        job.table_scores = {item["index"]: item["score"] for item in ranked}
         job.current_rank = 0
         job.table_page_numbers = [page_index for _, page_index in table_pairs]
 
@@ -201,17 +203,19 @@ async def _process_non_pdf_source(job: Job, url: str, anthropic_key: str) -> Non
             job.status = JobStatus.DONE
             return
 
-        ranked_indices, reason = await asyncio.to_thread(
+        ranked, reason = await asyncio.to_thread(
             find_matching_table, table_texts, job.query, client
         )
 
-        if not ranked_indices:
+        if not ranked:
             job.status = JobStatus.FAILED
             job.error = f"No matching table found: {reason}"
             return
 
+        ranked_indices = [item["index"] for item in ranked]
         job.table_texts = table_texts
         job.ranked_indices = ranked_indices
+        job.table_scores = {item["index"]: item["score"] for item in ranked}
         job.current_rank = 0
 
         table_index = ranked_indices[0]

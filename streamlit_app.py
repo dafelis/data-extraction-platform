@@ -226,6 +226,11 @@ if st.session_state.get("job_result"):
                 page_note = f" · page {data['page_number']}" if data.get("page_number") else ""
                 st.info(f"**Source:** [{source_label}]({data['source_url']}){page_note}")
 
+            score = data.get("table_relevance_score")
+            if score is not None:
+                dot = "🟢" if score >= 70 else ("🟡" if score >= 40 else "🔴")
+                st.caption(f"Table relevance: {dot} {score}/100")
+
             st.subheader("Extracted data")
             result = data["result"]
             rows = find_rows(result)
