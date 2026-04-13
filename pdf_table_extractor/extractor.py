@@ -69,6 +69,40 @@ def find_matching_table(
     return data["ranked_indices"], data["reason"]
 
 
+def extract_full_table(
+    table: str,
+    client: anthropic.Anthropic,
+) -> dict:
+    """Extract every column and row from the table as structured JSON, without filtering."""
+    with client.messages.stream(
+        model="claude-opus-4-6",
+        max_tokens=8192,
+        system=(
+            "You are an expert at extracting structured information from tables. "
+            "Given a markdown table, extract ALL data from it as clean, structured JSON — "
+            "every column and every row, nothing omitted. "
+            "Use arrays of objects for row-based data. "
+            "Return raw JSON only, with no markdown code fences or explanation."
+        ),
+        messages=[
+            {
+                "role": "user",
+                "content": f"Extract all data from this table:\n\n{table}",
+            }
+        ],
+    ) as stream:
+        final_message = stream.get_final_message()
+
+    text = next((b.text for b in final_message.content if b.type == "text"), None)
+    if text is None:
+        raise ValueError("Claude returned no text response.")
+    text = text.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1]
+        text = text.rsplit("```", 1)[0]
+    return json.loads(text.strip())
+
+
 def extract_from_table(
     table: str,
     query: str,

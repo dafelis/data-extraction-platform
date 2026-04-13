@@ -10,7 +10,7 @@ from typing import Optional
 
 import anthropic
 
-from pdf_table_extractor.extractor import extract_from_table, find_matching_table
+from pdf_table_extractor.extractor import extract_from_table, extract_full_table, find_matching_table
 from pdf_table_extractor.parser import (
     ForbiddenURLError,
     extract_tables,
@@ -287,6 +287,24 @@ async def advance_job(job: Job, anthropic_key: str) -> None:
         client = anthropic.Anthropic(api_key=anthropic_key)
         job.result = await asyncio.to_thread(
             extract_from_table, job.table_texts[table_index], job.query, client
+        )
+        job.status = JobStatus.DONE
+    except Exception as e:
+        job.status = JobStatus.FAILED
+        job.error = str(e)
+
+
+async def expand_job(job: Job, anthropic_key: str) -> None:
+    """Re-extract the current matched table with all columns and rows."""
+    table_index = job.ranked_indices[job.current_rank]
+    if table_index >= len(job.table_texts):
+        return
+
+    job.status = JobStatus.PROCESSING
+    try:
+        client = anthropic.Anthropic(api_key=anthropic_key)
+        job.result = await asyncio.to_thread(
+            extract_full_table, job.table_texts[table_index], client
         )
         job.status = JobStatus.DONE
     except Exception as e:

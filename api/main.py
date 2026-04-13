@@ -16,6 +16,7 @@ from api.jobs import (
     advance_job,
     create_job,
     create_search_job,
+    expand_job,
     get_job,
     process_job,
     process_search_job,
@@ -167,6 +168,22 @@ async def try_next_table(job_id: str, background_tasks: BackgroundTasks):
     if not job.ranked_indices or job.current_rank >= len(job.ranked_indices) - 1:
         raise HTTPException(status_code=400, detail="No more candidate tables available")
     background_tasks.add_task(advance_job, job, ANTHROPIC_KEY)
+    return JobSubmitted(job_id=job.id, status=job.status)
+
+
+@app.post(
+    "/jobs/{job_id}/expand",
+    response_model=JobSubmitted,
+    status_code=202,
+    summary="Re-extract the current table with all columns and rows",
+)
+async def expand_table(job_id: str, background_tasks: BackgroundTasks):
+    job = get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if not job.ranked_indices:
+        raise HTTPException(status_code=400, detail="No table has been matched yet")
+    background_tasks.add_task(expand_job, job, ANTHROPIC_KEY)
     return JobSubmitted(job_id=job.id, status=job.status)
 
 

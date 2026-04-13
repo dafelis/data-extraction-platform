@@ -214,10 +214,20 @@ if st.session_state.get("job_result"):
             else:
                 st.json(result)
 
-            if data.get("has_next_table"):
-                if st.button("Try next match", type="secondary"):
-                    with st.spinner("Trying next candidate table…"):
+            btn_col1, btn_col2 = st.columns([1, 1])
+            with btn_col1:
+                if data.get("has_next_table"):
+                    if st.button("Try next match", type="secondary", use_container_width=True):
                         resp = requests.post(f"{API_URL}/jobs/{st.session_state['job_id']}/next")
+                        if resp.status_code == 202:
+                            st.session_state["job_result"] = None
+                            st.rerun()
+                        else:
+                            st.error(f"Failed: {resp.text}")
+            with btn_col2:
+                if st.button("Show full table", type="secondary", use_container_width=True):
+                    with st.spinner("Extracting full table…"):
+                        resp = requests.post(f"{API_URL}/jobs/{st.session_state['job_id']}/expand")
                         if resp.status_code == 202:
                             st.session_state["job_result"] = None
                             st.rerun()
