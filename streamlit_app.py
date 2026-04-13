@@ -123,9 +123,11 @@ def _to_dataframe(result):
     rows = find_rows(result)
     if rows is not None:
         return pd.DataFrame(rows)
-    if isinstance(result, dict):
-        return pd.DataFrame(result.items(), columns=["Field", "Value"])
-    return pd.DataFrame([{"Value": str(result)}])
+    try:
+        normalize_input = result if isinstance(result, list) else [result]
+        return pd.json_normalize(normalize_input)
+    except Exception:
+        return pd.DataFrame([{"Value": str(result)}])
 
 
 def _to_csv(result: dict) -> bytes:
@@ -205,14 +207,13 @@ if st.session_state.get("job_result"):
 
             if rows is not None:
                 st.dataframe(pd.DataFrame(rows), use_container_width=True)
-            elif isinstance(result, dict):
-                st.dataframe(
-                    pd.DataFrame(result.items(), columns=["Field", "Value"]),
-                    use_container_width=True,
-                    hide_index=True,
-                )
             else:
-                st.json(result)
+                try:
+                    normalize_input = result if isinstance(result, list) else [result]
+                    df = pd.json_normalize(normalize_input)
+                    st.dataframe(df, use_container_width=True, hide_index=True)
+                except Exception:
+                    st.json(result)
 
             btn_col1, btn_col2 = st.columns([1, 1])
             with btn_col1:
