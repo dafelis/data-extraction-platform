@@ -196,6 +196,10 @@ if st.session_state.get("job_result"):
                         st.error(f"Failed to submit: {resp.text}")
         else:
             st.error(f"Extraction failed: {error_msg}")
+            if data.get("source_url"):
+                st.caption(
+                    f"Source searched: [{data.get('source_title') or data['source_url']}]({data['source_url']})"
+                )
 
     else:
         left, right = st.columns([3, 2])
