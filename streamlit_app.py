@@ -30,7 +30,7 @@ query = st.text_input(
 st.write("**Source**")
 input_mode = st.radio(
     "Source",
-    ["Paste a URL", "Upload a file", "Institution name"],
+    ["Institution name", "Paste a URL", "Upload a file"],
     horizontal=True,
     label_visibility="collapsed",
 )
@@ -40,11 +40,7 @@ pdf_file = None
 institution = None
 clarification = ""
 
-if input_mode == "Paste a URL":
-    pdf_url = st.text_input("URL", placeholder="https://example.com/report.pdf")
-elif input_mode == "Upload a file":
-    pdf_file = st.file_uploader("Upload a PDF", type=["pdf"])
-else:
+if input_mode == "Institution name":
     institution = st.text_input(
         "Institution name",
         placeholder="e.g. HSBC, Barclays, Shell",
@@ -53,27 +49,31 @@ else:
         "Clarifying detail (optional)",
         placeholder="e.g. 'group level not subsidiary', 'UK operations', ticker symbol",
     )
+elif input_mode == "Paste a URL":
+    pdf_url = st.text_input("URL", placeholder="https://example.com/report.pdf")
+else:
+    pdf_file = st.file_uploader("Upload a PDF", type=["pdf"])
 
 ready = query and (pdf_url or pdf_file or institution)
 
 if st.button("Extract", type="primary", disabled=not ready):
     with st.spinner("Submitting job..."):
         try:
-            if input_mode == "Paste a URL":
+            if input_mode == "Institution name":
+                resp = requests.post(
+                    f"{API_URL}/jobs/search",
+                    data={"institution": institution, "query": query, "clarification": clarification},
+                )
+            elif input_mode == "Paste a URL":
                 resp = requests.post(
                     f"{API_URL}/jobs",
                     data={"pdf_url": pdf_url, "query": query},
                 )
-            elif input_mode == "Upload a file":
+            else:
                 resp = requests.post(
                     f"{API_URL}/jobs/upload",
                     files={"file": (pdf_file.name, pdf_file, "application/pdf")},
                     data={"query": query},
-                )
-            else:
-                resp = requests.post(
-                    f"{API_URL}/jobs/search",
-                    data={"institution": institution, "query": query, "clarification": clarification},
                 )
 
             if resp.status_code == 202:
