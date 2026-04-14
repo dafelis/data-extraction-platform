@@ -11,12 +11,12 @@ import streamlit as st
 API_URL = "http://localhost:8000"
 
 st.set_page_config(
-    page_title="PDF Table Extractor",
+    page_title="Company data finder (test version)",
     page_icon="📊",
     layout="wide",
 )
 
-st.title("📊 PDF Table Extractor")
+st.title("📊 Company data finder (test version)")
 st.caption("Extract structured data from any PDF, spreadsheet, or webpage using natural language.")
 
 
